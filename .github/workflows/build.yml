@@ -1,0 +1,33 @@
+name: Build APK
+on:
+  push:
+    paths: [shadin.zip, .github/workflows/build.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Build and release
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f shadin.zip ]; then echo "shadin.zip এখনো আপলোড হয়নি"; exit 1; fi
+          unzip -o shadin.zip -d src
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > src/release.p12
+          else
+            export KEY_PASS=temporary123
+            keytool -genkeypair -keystore src/release.p12 -storetype PKCS12 -storepass "$KEY_PASS" -keypass "$KEY_PASS" -alias shadin -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Shadin"
+          fi
+          gradle -p src assembleRelease
+          cp src/app/build/outputs/apk/release/app-release.apk ShadinConnect.apk
+          gh release create "v$GITHUB_RUN_NUMBER" ShadinConnect.apk --title "Shadin Connect $GITHUB_RUN_NUMBER" --notes "নতুন সংস্করণ"
